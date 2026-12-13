@@ -18,6 +18,7 @@ Interpretation notes (where the spec is silent / ambiguous):
     previous mano.  Because plays strictly alternate, that is always the same player who
     started the previous mano, i.e. one seat leads every mano (spec-literal).  Pass
     rotate_starter=True to alternate the leader per mano instead.
+  * "Primiera" point: most 7s; tie -> most 6s; tie -> most Aces; still tied -> nobody.
   * An Ace played on an empty table counts as a "capture" for last-capturer purposes.
   * If nobody captured during a whole mano, leftover table cards go to the player who
     played the last card (practically impossible; keeps 40-card conservation).
@@ -81,8 +82,8 @@ class StepInfo(NamedTuple):
 
 
 # --------------------------------------------------------------------------- scoring
-def coin_sequence_length(pile) -> int:
-    """Longest run of ori ranks 1,2,3,... held in `pile` (0 if no Ace of coins)."""
+def maratona_length(pile) -> int:
+    """Maratona (Bergamo name; "napola" elsewhere): longest run of ori ranks 1,2,3,... held in `pile` (0 if no Ace of coins)."""
     n = 0
     for r in range(1, 11):
         if card_id(ORI, r) in pile:
@@ -92,17 +93,25 @@ def coin_sequence_length(pile) -> int:
     return n
 
 
+def primiera_point(pile, opp_pile) -> int:
+    """Primiera: most 7s; if tied, most 6s; if tied, most Aces; if still tied nobody scores."""
+    for r in (7, 6, 1):
+        a = sum(1 for c in pile if rank_of(c) == r)
+        b = sum(1 for c in opp_pile if rank_of(c) == r)
+        if a != b:
+            return int(a > b)
+    return 0
+
+
 def score_components(pile, scopas: int, opp_pile) -> dict:
     """Points of one player for one mano, split by category."""
     coins = sum(1 for c in pile if suit_of(c) == ORI)
     opp_coins = sum(1 for c in opp_pile if suit_of(c) == ORI)
-    sevens = sum(1 for c in pile if rank_of(c) == 7)
-    opp_sevens = sum(1 for c in opp_pile if rank_of(c) == 7)
-    L = coin_sequence_length(pile)
+    L = maratona_length(pile)
     return {
         "coins": int(coins > opp_coins),
-        "sequence": L if L >= 3 else 0,
-        "sevens": int(sevens > opp_sevens),
+        "maratona": L if L >= 3 else 0,
+        "primiera": primiera_point(pile, opp_pile),
         "cards": int(len(pile) > len(opp_pile)),
         "settebello": int(SETTEBELLO in pile),
         "scope": scopas,
@@ -268,7 +277,7 @@ class ScopaEnv:
         self.mano_history.append({
             "mano": self.mano_number, "points": pts, "components": comps,
             "scopas": tuple(self.scopas),
-            "seq": tuple(coin_sequence_length(self.piles[i]) for i in (0, 1)),
+            "seq": tuple(maratona_length(self.piles[i]) for i in (0, 1)),
             "ace_plays": [list(x) for x in self.mano_ace_plays],
             "scores_after": tuple(self.scores),
             "piles": [sorted(self.piles[0]), sorted(self.piles[1])],
@@ -298,9 +307,9 @@ class ScopaEnv:
 
 
 # --------------------------------------------------------------------------- encoders
-SCALARS = 28
+SCALARS = 32
 STATE_DIM = 40 * 5 + SCALARS
-ACTION_DIM = 40 * 2 + 16
+ACTION_DIM = 40 * 2 + 18
 
 
 def _multi_hot(cards, out: np.ndarray):
@@ -323,8 +332,10 @@ def encode_state(env: ScopaEnv, p: int) -> np.ndarray:
     tsum = env.table_sum()
     my_coins = sum(1 for c in env.piles[p] if suit_of(c) == ORI)
     op_coins = sum(1 for c in env.piles[o] if suit_of(c) == ORI)
-    my_7 = sum(1 for c in env.piles[p] if rank_of(c) == 7)
-    op_7 = sum(1 for c in env.piles[o] if rank_of(c) == 7)
+    cnt = lambda pile, r: sum(1 for c in pile if rank_of(c) == r)
+    my_7, op_7 = cnt(env.piles[p], 7), cnt(env.piles[o], 7)
+    my_6, op_6 = cnt(env.piles[p], 6), cnt(env.piles[o], 6)
+    my_a, op_a = cnt(env.piles[p], 1), cnt(env.piles[o], 1)
     opp_hand = len(env.hands[o])
     s = [
         ms / t, os_ / t, (ms - os_) / t, max(0, t - ms) / t, max(0, t - os_) / t,
@@ -334,7 +345,8 @@ def encode_state(env: ScopaEnv, p: int) -> np.ndarray:
         len(env.table) / 10.0, min(tsum, 40) / 40.0, 1.0 if 0 < tsum <= 10 else 0.0,
         my_coins / 10.0, op_coins / 10.0, my_7 / 4.0, op_7 / 4.0,
         len(env.piles[p]) / 40.0, len(env.piles[o]) / 40.0,
-        coin_sequence_length(env.piles[p]) / 5.0, coin_sequence_length(env.piles[o]) / 5.0,
+        maratona_length(env.piles[p]) / 5.0, maratona_length(env.piles[o]) / 5.0,
+        my_6 / 4.0, op_6 / 4.0, my_a / 4.0, op_a / 4.0,
         1.0 if env.plays_last_card(p) else 0.0, min(env.mano_number, 10) / 10.0,
         len(unseen) / 40.0, 1.0 if os_ > ms else 0.0, 1.0 if max(ms, os_) >= t - 6 else 0.0,
     ]
@@ -390,6 +402,8 @@ def encode_actions(env: ScopaEnv, p: int, actions: List[Action]) -> np.ndarray:
         row[k + 13] = float(suit_of(card) == ORI)
         row[k + 14] = float(ace)
         row[k + 15] = risk
+        row[k + 16] = sum(1 for c in captured_all if rank_of(c) == 6) / 4.0
+        row[k + 17] = sum(1 for c in captured_all if rank_of(c) == 1) / 4.0
     return f
 
 
@@ -517,28 +531,52 @@ class TestScopa(unittest.TestCase):
         self.assertEqual(h["piles"][1], [])
 
     # --- scoring ------------------------------------------------------------------------
-    def test_coin_sequence_scoring(self):
+    def test_maratona_scoring(self):
         ori = lambda *rs: {C(r, "ori") for r in rs}
-        self.assertEqual(coin_sequence_length(ori(1, 2, 3)), 3)
-        self.assertEqual(coin_sequence_length(ori(1, 2, 3, 4, 5)), 5)
-        self.assertEqual(coin_sequence_length(ori(2, 3, 4, 5)), 0)
-        self.assertEqual(coin_sequence_length(ori(1, 2, 4, 5, 6)), 2)
-        self.assertEqual(score_components(ori(1, 2, 3), 0, set())["sequence"], 3)
-        self.assertEqual(score_components(ori(1, 2, 3, 4, 5), 0, set())["sequence"], 5)
-        self.assertEqual(score_components(ori(2, 3, 4, 5), 0, set())["sequence"], 0)
-        self.assertEqual(score_components(ori(1, 2), 0, set())["sequence"], 0)   # L < 3
-        self.assertEqual(score_components(ori(*range(1, 11)), 0, set())["sequence"], 10)
+        self.assertEqual(maratona_length(ori(1, 2, 3)), 3)
+        self.assertEqual(maratona_length(ori(1, 2, 3, 4, 5)), 5)
+        self.assertEqual(maratona_length(ori(2, 3, 4, 5)), 0)
+        self.assertEqual(maratona_length(ori(1, 2, 4, 5, 6)), 2)
+        self.assertEqual(score_components(ori(1, 2, 3), 0, set())["maratona"], 3)
+        self.assertEqual(score_components(ori(1, 2, 3, 4, 5), 0, set())["maratona"], 5)
+        self.assertEqual(score_components(ori(2, 3, 4, 5), 0, set())["maratona"], 0)
+        self.assertEqual(score_components(ori(1, 2), 0, set())["maratona"], 0)   # L < 3
+        self.assertEqual(score_components(ori(*range(1, 11)), 0, set())["maratona"], 10)
 
     def test_strict_majority_categories_and_ties(self):
         a = {C(r, "ori") for r in range(1, 6)} | {C(1, "coppe"), C(7, "coppe")}   # 5 coins, 2 sevens (7 ori no)
         b = {C(r, "ori") for r in range(6, 11)} | {C(7, "spade"), C(7, "bastoni")}  # 5 coins
         ca, cb = score_components(a, 0, b), score_components(b, 0, a)
         self.assertEqual((ca["coins"], cb["coins"]), (0, 0))                       # 5 v 5 tie
-        self.assertEqual(cb["sevens"], 1 + 0)                                       # b has 7ori,7s,7b=3 vs a 1
+        self.assertEqual((ca["primiera"], cb["primiera"]), (0, 1))                  # b has three 7s vs a's one
         full20 = set(range(0, 20))
         other20 = set(range(20, 40))
         self.assertEqual(score_components(full20, 0, other20)["cards"], 0)         # 20 v 20 tie
         self.assertEqual(score_components(full20 | {39}, 0, other20 - {39})["cards"], 1)
+
+    def test_primiera_cascade(self):
+        P = lambda *cs: {C(r, s) for r, s in cs}
+        # 7s decide
+        self.assertEqual(primiera_point(P((7, "ori"), (7, "coppe")), P((7, "spade"))), 1)
+        self.assertEqual(primiera_point(P((7, "spade")), P((7, "ori"), (7, "coppe"))), 0)
+        # 7s tied (1-1) -> 6s decide
+        a, b = P((7, "ori"), (6, "ori"), (6, "coppe")), P((7, "spade"), (6, "spade"))
+        self.assertEqual((primiera_point(a, b), primiera_point(b, a)), (1, 0))
+        # 7s tied, 6s tied -> Aces decide (the 6s/7s of a 2-2-2 situation)
+        a = P((7, "ori"), (6, "ori"), (1, "ori"), (1, "coppe"))
+        b = P((7, "spade"), (6, "spade"), (1, "spade"))
+        self.assertEqual((primiera_point(a, b), primiera_point(b, a)), (1, 0))
+        # everything tied -> nobody scores (also 0-0 on all three)
+        a = P((7, "ori"), (6, "ori"), (1, "ori"))
+        b = P((7, "spade"), (6, "spade"), (1, "spade"))
+        self.assertEqual((primiera_point(a, b), primiera_point(b, a)), (0, 0))
+        self.assertEqual((primiera_point(set(), set()), primiera_point(set(), set())), (0, 0))
+        # a 7 beats any number of 6s / Aces
+        a = P((7, "ori"))
+        b = P((6, "ori"), (6, "coppe"), (6, "spade"), (6, "bastoni"), (1, "ori"), (1, "coppe"))
+        self.assertEqual((primiera_point(a, b), primiera_point(b, a)), (1, 0))
+        # wired into the mano score
+        self.assertEqual(score_components(P((7, "spade")), 0, set())["primiera"], 1)
 
     def test_settebello_and_scope_points(self):
         pile = {SETTEBELLO}

@@ -27,7 +27,7 @@ import pygame
 
 from agents import NetPolicy, Request, make_request
 from models import AlphaNet, BetaNet, load_checkpoint
-from scopa_env import (FACE_NAMES, ORI, SETTEBELLO, SUITS, ScopaEnv, action_str, card_id, coin_sequence_length,
+from scopa_env import (FACE_NAMES, ORI, SETTEBELLO, SUITS, ScopaEnv, action_str, card_id, maratona_length,
                        rank_of, suit_of)
 
 W, H = 1360, 820
@@ -202,14 +202,14 @@ def draw_pile_box(screen, art, g, p, x, y, w=205, h=225):
     pygame.draw.rect(screen, border, (x, y, w, h), 3, border_radius=10)
     text(screen, art, f"{nm.upper()}  {env.scores[p]} / 21", (x + 10, y + 8), 26, AGENT_COL[nm], True)
     coins = sum(1 for c in pile if suit_of(c) == ORI)
-    sevens = sum(1 for c in pile if rank_of(c) == 7)
-    L = coin_sequence_length(pile)
-    rows = [f"Cards   {len(pile):2d} / 40", f"Coins   {coins:2d}", f"Sevens  {sevens}", f"Scope   {env.scopas[p]}",
-            f"Settebello: {'YES' if SETTEBELLO in pile else 'no'}", f"Napola run: {L}" + (" (+%d)" % L if L >= 3 else "")]
+    n7, n6, nA = (sum(1 for c in pile if rank_of(c) == r) for r in (7, 6, 1))
+    L = maratona_length(pile)
+    rows = [f"Cards   {len(pile):2d} / 40", f"Coins   {coins:2d}", f"Primiera 7/6/A: {n7}/{n6}/{nA}", f"Scope   {env.scopas[p]}",
+            f"Settebello: {'YES' if SETTEBELLO in pile else 'no'}", f"Maratona run: {L}" + (" (+%d)" % L if L >= 3 else "")]
     for i, r in enumerate(rows):
         text(screen, art, r, (x + 10, y + 42 + i * 22), 21, INK if i != 4 or SETTEBELLO in pile else DIM)
     text(screen, art, "coins 1..10 captured:", (x + 10, y + 42 + 6 * 22 + 2), 17, DIM)
-    run = coin_sequence_length(pile)
+    run = maratona_length(pile)
     for r in range(1, 11):
         have = card_id(ORI, r) in pile
         rx = x + 10 + (r - 1) * 19

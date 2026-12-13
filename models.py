@@ -51,6 +51,10 @@ class AlphaNet(nn.Module):
         _init(self.policy_head[-1], 0.01)
         _init(self.value_head[-1], 1.0)
 
+    def embed(self, state):
+        """Hidden state representation (used by probing analyses)."""
+        return self.state_enc(state)
+
     def forward(self, state, act, mask):
         hs = self.state_enc(state)                                   # [B, H]
         ha = self.act_enc(act)                                       # [B, A, 128]
@@ -88,6 +92,9 @@ class BetaNet(nn.Module):
         _init(self.key, 0.1)
         _init(self.prior, 0.01)
         _init(self.value_head[-1], 1.0)
+
+    def embed(self, state):
+        return self.norm(self.blocks(self.inp(state)))
 
     def forward(self, state, act, mask):
         h = self.norm(self.blocks(self.inp(state)))                  # [B, H]

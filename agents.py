@@ -97,9 +97,10 @@ class HeuristicPolicy(Policy):
         k = 80
         place, sweep, scopa = row[k], row[k + 1], row[k + 2]
         coins, sevens, sette = row[k + 5] * 5, row[k + 6] * 4, row[k + 7]
+        sixes, aces = row[k + 16] * 4, row[k + 17] * 4
         taken = row[k + 8] * 8
         risk, is_coin, is_ace = row[k + 15], row[k + 13], row[k + 14]
-        s = 1.0 * scopa + 0.35 * coins + 0.5 * sevens + 2.0 * sette + 0.12 * taken
+        s = 1.0 * scopa + 0.35 * coins + 0.5 * sevens + 2.0 * sette + 0.12 * taken + 0.2 * sixes + 0.1 * aces
         s -= 1.2 * risk * (1.0 if not scopa else 0.0)
         if place:
             s -= 0.3 * is_coin + 0.25 * (row[6] + row[16] + row[26] + row[36]) \

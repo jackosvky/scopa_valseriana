@@ -154,7 +154,7 @@ def summarize(a: Acc) -> dict:
         "matches": a.matches, "win_rate": rate(a.wins, a.matches), "manos": a.manos,
         "avg_mano_diff_per_match": float(np.mean(a.mano_diff)),
         "scopa_per_mano": rate(a.scopas, a.manos), "opp_scopa_per_mano": rate(a.opp_scopas, a.manos),
-        "coin_sequence_rate": rate(a.seq_done, a.manos),
+        "maratona_rate": rate(a.seq_done, a.manos),
         "ace_avg_turn": float(np.mean(a.ace_turn)) if a.ace_turn else float("nan"),
         "ace_avg_table_cards": float(np.mean(a.ace_table_n)) if a.ace_table_n else float("nan"),
         "ace_part2_share": rate(a.ace_part2, a.ace_played),
@@ -203,7 +203,7 @@ def chart_results(R, out):
     ax.axvline(50, color=INK2, lw=0.8, ls="--"); ax.set_yticks([]); ax.set_xlim(0, 180)
     ax.invert_yaxis(); ax.set_xlabel("win rate of the first-named agent (%)"); ax.set_title("Match win rates"); ax.grid(axis="y", visible=False)
     ax = axs[1]
-    keys = ["coins", "sequence", "sevens", "cards", "settebello", "scope"]
+    keys = ["coins", "maratona", "primiera", "cards", "settebello", "scope"]
     w = 0.38
     for j, ag in enumerate(("alpha", "beta")):
         v = [R["alpha_vs_beta"][ag]["points_per_mano"].get(k, 0) for k in keys]
@@ -338,7 +338,7 @@ def write_report(R, out, n):
             ("Picks sum > 10 when a choice exists", "defensive_choice_rate", "{:.3f}"),
             ("Scopas made / mano", "scopa_per_mano", "{:.3f}"),
             ("Scopas conceded / mano", "opp_scopa_per_mano", "{:.3f}"),
-            ("Coin-sequence (>=3) rate / mano", "coin_sequence_rate", "{:.3f}"),
+            ("Maratona (>=3) rate / mano", "maratona_rate", "{:.3f}"),
             ("Coin-key capture rate (Asso/2/3/7 ori)", "coin_key_capture_rate", "{:.3f}"),
             ("Same-rank non-coin capture rate", "samerank_noncoin_capture_rate", "{:.3f}"),
             ("Coin / non-coin capture ratio", "coin_key_capture_ratio", "{:.2f}")]
@@ -368,7 +368,7 @@ def write_report(R, out, n):
              "Beta prioritises the key coins over same-rank cards more strongly than Alpha.",
              "Both prioritise key coins to a similar degree.")
              + f" Capture ratio coin / non-coin: {A['coin_key_capture_ratio']:.2f} (Alpha) vs {B['coin_key_capture_ratio']:.2f} (Beta); "
-             f"coin sequences completed in {A['coin_sequence_rate']*100:.1f}% vs {B['coin_sequence_rate']*100:.1f}% of manos.")
+             f"maratona completed in {A['maratona_rate']*100:.1f}% vs {B['maratona_rate']*100:.1f}% of manos.")
     L.append("**Score-dependent adaptation.**")
     for ag, X in (("Alpha", A), ("Beta", B)):
         S = X["situations"]
