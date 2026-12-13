@@ -1,0 +1,5 @@
+torch>=2.1
+numpy>=1.24
+pygame>=2.5
+matplotlib>=3.7
+tensorboard>=2.14   # optional: CSV logging works without it
